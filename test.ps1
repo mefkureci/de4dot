@@ -64,7 +64,8 @@ Test("tests\samples\inlining\inline_static_method_new.il")
 Test("tests\samples\inlining\inline_static_method_ldftn.il")
 
 # The program must print the same text before and after it's been cleaned
-function TestBehavior($item, [string[]]$options)
+# $log: text that de4dot must print, and how many times
+function TestBehavior($item, [string[]]$options, [hashtable]$log = @{})
 {
 	$base = [System.IO.Path]::GetFileNameWithoutExtension($item)
 	foreach ($framework in $executables.Keys) {
@@ -77,7 +78,12 @@ function TestBehavior($item, [string[]]$options)
 			else {
 				Run 'ilasm' { ilasm /EXE /QUIET "$item" "/OUTPUT=$out\$base.exe" }
 			}
-			Run 'de4dot' { & $executables[$framework] "$out\$base.exe" @options -o "$out\cleaned\$base.exe" }
+			$output = & $executables[$framework] -v "$out\$base.exe" @options -o "$out\cleaned\$base.exe" 2>&1 | Out-String
+			if ($LASTEXITCODE -or $output -match '(?m)^\s*ERROR') { throw "de4dot failed`n" + (($output -split "`n") -match 'ERROR|WARNING' -join "`n") }
+			foreach ($text in $log.Keys) {
+				$count = [regex]::Matches($output, [regex]::Escape($text)).Count
+				if ($count -ne $log[$text]) { throw "'$text' was printed $count times, expected $($log[$text])" }
+			}
 			$before = (& "$out\$base.exe" 2>&1 | Out-String)
 			if ($LASTEXITCODE -or !$before) { throw "the original program failed`n$before" }
 			$ErrorActionPreference = 'Continue'
@@ -96,6 +102,15 @@ foreach ($item in 'tests\behavior\proxies.cs', 'tests\behavior\same_names.il') {
 	TestBehavior $item @()
 	TestBehavior $item @('--keep-types')
 }
+
+# The modules that are written for one protector must not break the code of the protected program
+$dir = 'tests\behavior\protectors'
+TestBehavior "$dir\smartassembly.cs" @('-p', 'sa') @{ 'Removed Automated Error Reporting code' = 3 }
+TestBehavior "$dir\smartassembly_pointer.il" @('-p', 'sa')
+TestBehavior "$dir\deepsea.cs" @('-p', 'ds')
+TestBehavior "$dir\dotfuscator.il" @('-p', 'df')
+TestBehavior "$dir\reactor.cs" @('-p', 'dr4')
+TestBehavior "$dir\obfuscar.cs" @('-p', 'ob', '--strtyp', 'none')
 
 if ($script:failed) {
 	Write-Host "$script:failed tests failed"
