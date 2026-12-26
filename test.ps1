@@ -63,6 +63,40 @@ Test("tests\samples\inlining\inline_static_method_br_target.il")
 Test("tests\samples\inlining\inline_static_method_new.il")
 Test("tests\samples\inlining\inline_static_method_ldftn.il")
 
+# The program must print the same text before and after it's been cleaned
+function TestBehavior($item, [string[]]$options)
+{
+	$base = [System.IO.Path]::GetFileNameWithoutExtension($item)
+	foreach ($framework in $executables.Keys) {
+		$out = "obj\$framework\behavior\$base"
+		mkdir -Force "$out\cleaned" | Out-Null
+		try {
+			if ($item.EndsWith('.cs')) {
+				Run 'csc' { csc /nologo /optimize+ /warn:0 "/out:$out\$base.exe" "$item" }
+			}
+			else {
+				Run 'ilasm' { ilasm /EXE /QUIET "$item" "/OUTPUT=$out\$base.exe" }
+			}
+			Run 'de4dot' { & $executables[$framework] "$out\$base.exe" @options -o "$out\cleaned\$base.exe" }
+			$before = (& "$out\$base.exe" 2>&1 | Out-String)
+			if ($LASTEXITCODE -or !$before) { throw "the original program failed`n$before" }
+			$ErrorActionPreference = 'Continue'
+			$after = (& "$out\cleaned\$base.exe" 2>&1 | Out-String)
+			if ($before -cne $after) { throw "different output`n--- before`n$before--- after`n$after" }
+			Write-Host "OK   $framework $base $options"
+		}
+		catch {
+			$script:failed++
+			Write-Host "FAIL $framework $base $options : $_"
+		}
+	}
+}
+
+foreach ($item in 'tests\behavior\proxies.cs', 'tests\behavior\same_names.il') {
+	TestBehavior $item @()
+	TestBehavior $item @('--keep-types')
+}
+
 if ($script:failed) {
 	Write-Host "$script:failed tests failed"
 	exit 1

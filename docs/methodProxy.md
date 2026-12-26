@@ -163,3 +163,13 @@ IList<MethodDef> GetAllMethods()
 }
 
 ```
+
+## Which methods are restored
+
+`ProxyMethodInliner` treats a static method as a proxy only if it loads all its arguments in order, executes one
+`call`, `callvirt` or `newobj` and returns. The types must be the same (or both must be reference types), otherwise
+the proxy could also convert the value. The entry point, static constructors, generic methods and string decrypters
+are never proxies.
+
+A proxy is removed only if it has been inlined, nothing else uses it, it can't be used by other assemblies and
+`--keep-types` isn't used.

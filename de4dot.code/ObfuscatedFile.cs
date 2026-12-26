@@ -45,6 +45,7 @@ namespace de4dot.code {
 		IAssemblyClientFactory assemblyClientFactory;
 		SavedMethodBodies savedMethodBodies;
 		bool userStringDecrypterMethods = false;
+		ProxyMethodInliner proxyMethodInliner;
 
 		class SavedMethodBodies {
 			Dictionary<MethodDef, SavedMethodBody> savedMethodBodies = new Dictionary<MethodDef, SavedMethodBody>();
@@ -178,7 +179,7 @@ namespace de4dot.code {
 						module = assemblyModule.Load(unpackedData);
 					}
 					catch {
-						Logger.w("Could not load unpacked data. File: {0}, deobfuscator: {0}", peImage.Filename ?? "(unknown filename)", deob.TypeLong);
+						Logger.w("Could not load unpacked data. File: {0}, deobfuscator: {1}", peImage.Filename ?? "(unknown filename)", deob.TypeLong);
 						continue;
 					}
 					finally {
@@ -332,44 +333,7 @@ namespace de4dot.code {
 			return list;
 		}
 
-		private Dictionary<string, MethodDef> inlineCandidate;
 		public void DeobfuscateBegin() {
-			inlineCandidate = new();
-			foreach (var m in GetAllMethods().Where(_ => _.HasBody && _.Body.HasInstructions)) {
-				if (m.IsStatic && m.Parameters.Count + 2 == m.Body.Instructions.Count) {
-					var callInstruction = m.Body.Instructions[m.Parameters.Count];
-					if (callInstruction.OpCode == OpCodes.Call || callInstruction.OpCode == OpCodes.Callvirt || callInstruction.OpCode == OpCodes.Newobj) {
-						bool isValidInlineTarget = true;
-						for (int i = 0; i < m.Parameters.Count; i++) {
-							var ldarg = m.Body.Instructions[i];
-							if ((i == 0 && ldarg.OpCode != OpCodes.Ldarg_0)) {
-								isValidInlineTarget = false;
-								break;
-							}
-							if ((i == 1 && ldarg.OpCode != OpCodes.Ldarg_1)) {
-								isValidInlineTarget = false;
-								break;
-							}
-							if ((i == 2 && ldarg.OpCode != OpCodes.Ldarg_2)) {
-								isValidInlineTarget = false;
-								break;
-							}
-							if ((i == 3 && ldarg.OpCode != OpCodes.Ldarg_3)) {
-								isValidInlineTarget = false;
-								break;
-							}
-							if (i > 3 && !((ldarg.OpCode == OpCodes.Ldarg && i == (int)ldarg.Operand) || (ldarg.OpCode == OpCodes.Ldarg_S && i == ((dnlib.DotNet.Parameter)ldarg.Operand).Index))) {
-								isValidInlineTarget = false;
-								break;
-							}
-						}
-
-						if (isValidInlineTarget) {
-							inlineCandidate.Add(m.FullName, m);
-						}
-					}					
-				}
-			}
 			switch (options.StringDecrypterType) {
 			case DecrypterType.None:
 				CheckSupportedStringDecrypter(StringFeatures.AllowNoDecryption);
@@ -414,6 +378,9 @@ namespace de4dot.code {
 			}
 
 			deob.DeobfuscateBegin();
+			// The module must've been reloaded and all string decrypters must be known
+			if (options.ControlFlowDeobfuscation)
+				proxyMethodInliner = new ProxyMethodInliner(module, GetStringDecrypterTokens());
 			DeobfuscateMethods();
 			deob.DeobfuscateEnd();
 		}
@@ -457,6 +424,15 @@ namespace de4dot.code {
 		void UpdateDynamicStringInliner() {
 			if (dynamicStringInliner != null)
 				dynamicStringInliner.Initialize(GetMethodInfos());
+		}
+
+		HashSet<int> GetStringDecrypterTokens() {
+			var tokens = new HashSet<int>(deob.GetStringDecrypterMethods());
+			if (userStringDecrypterMethods) {
+				foreach (var info in GetMethodInfos())
+					tokens.Add(info.MethodToken);
+			}
+			return tokens;
 		}
 
 		IEnumerable<StringDecrypterMethodInfo> GetMethodInfos() {
@@ -508,10 +484,11 @@ namespace de4dot.code {
 					else {
 						if (argsStrings.Length != sig.Params.Count)
 							continue;
-						for (int i = 0; i < argsStrings.Length; i++) {
-							if (argsStrings[i] != sig.Params[i].FullName)
-								continue;
-						}
+						bool sameArgs = true;
+						for (int i = 0; i < argsStrings.Length && sameArgs; i++)
+							sameArgs = argsStrings[i] == sig.Params[i].FullName;
+						if (!sameArgs)
+							continue;
 					}
 
 					Logger.v("Adding string decrypter; token: {0:X8}, method: {1}", method.MDToken.ToInt32(), Utils.RemoveNewlines(method.FullName));
@@ -568,22 +545,9 @@ namespace de4dot.code {
 		}
 
 		public void DeobfuscateEnd() {
-			// Remove a candidate only if it is still attached and no remaining body references it
-			// (calls that were not inlined, ldftn for delegates, etc.).
-			var stillReferenced = new HashSet<MethodDef>();
-			foreach (var method in GetAllMethods()) {
-				if (!method.HasBody || !method.Body.HasInstructions)
-					continue;
-				foreach (var instr in method.Body.Instructions) {
-					if (instr.Operand is IMethod im && im.ResolveMethodDef() is MethodDef md)
-						stillReferenced.Add(md);
-				}
-			}
-			foreach (var m in inlineCandidate) {
-				if (m.Value.DeclaringType is null || stillReferenced.Contains(m.Value))
-					continue;
-				m.Value.DeclaringType.Remove(m.Value);
-			}
+			if (!options.KeepObfuscatorTypes)
+				proxyMethodInliner?.RemoveUnusedProxies();
+			proxyMethodInliner = null;
 
 			DeobfuscateCleanUp();
 		}
@@ -664,22 +628,8 @@ namespace de4dot.code {
 			if (!HasNonEmptyBody(method))
 				return;
 
-			var rewritten = false;
-			for (var i = 0; i < method.Body.Instructions.Count; i++) {
-				var instr = method.Body.Instructions[i];
-				if (instr.OpCode == OpCodes.Call) {
-					var targetMethod = (IMethod?)instr.Operand;
-					if (targetMethod is null) continue;
-					if (inlineCandidate.TryGetValue(targetMethod.ResolveMethodDef()?.FullName ?? targetMethod.FullName, out var methodToInline)) {
-						instr.Operand = methodToInline.Body.Instructions[methodToInline.Parameters.Count].Operand;
-						rewritten = true;
-					}
-				}
-			}
-
-			if (rewritten) {	
+			if (proxyMethodInliner != null && proxyMethodInliner.Inline(method))
 				method.Body.KeepOldMaxStack = true;
-			}
 
 			var blocks = new Blocks(method);
 
