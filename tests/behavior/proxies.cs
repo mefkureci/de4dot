@@ -27,6 +27,7 @@ static class Tests {
 		Console.WriteLine("truncate: " + Proxies.Truncate(300));
 		Console.WriteLine("chain: " + Proxies.Chain1("a", "b"));
 		Console.WriteLine("generic type: " + Box<int>.Describe(7) + " " + Box<string>.Describe("q"));
+		Console.WriteLine("generic type's members: " + Box<int>.NewList(new int[] { 1, 2, 3 }).Count + " " + Box<string>.Join(new string[] { "a", "b" }));
 		Console.WriteLine("this by ref: " + Proxies.Twice(new Struct { Value = 9 }));
 		Console.WriteLine("six args: " + Proxies.Six1(1, 2, 3, 4, 5, 6));
 		Console.WriteLine("property: " + Proxies.Property);
@@ -60,6 +61,19 @@ static class SideEffect {
 
 static class Box<T> {
 	public static string Describe(T value) { return Helpers.Describe(value); }
+	// The signatures of the called methods use the T of List<T>, not the T of Box<T>
+	public static List<T> NewList(IEnumerable<T> values) { return new List<T>(values); }
+	static void Add(List<T> list, T value) { list.Add(value); }
+	public static string Join(T[] values) {
+		var list = NewList(values);
+		Add(list, values[0]);
+		Other<T>.Add(list, values[1]);
+		return string.Join(",", list);
+	}
+}
+
+static class Other<U> {
+	public static void Add(List<U> list, U value) { list.Add(value); }
 }
 
 static class Helpers {

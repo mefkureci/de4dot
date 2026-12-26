@@ -208,7 +208,7 @@ namespace de4dot.code {
 			var operand = (IMethod)call.Operand;
 			if (proxy.DeclaringType.HasGenericParameters) {
 				if (calledMethod.DeclaringType.ToTypeSig() is GenericInstSig git)
-					operand = GenericArgsSubstitutor.Create(operand, git);
+					operand = SubstituteOperand(operand, git);
 				else if (proxy.DeclaringType != caller.DeclaringType)
 					return false;
 			}
@@ -220,6 +220,32 @@ namespace de4dot.code {
 			instr.Operand = operand;
 			inlinedProxies.Add(proxy);
 			return true;
+		}
+
+		// Replaces the generic parameters of the proxy's type with the generic arguments used by the caller. The
+		// signature isn't modified: its generic parameters belong to the called method and its type.
+		// (GenericArgsSubstitutor.Create(IMethod) replaces them too so its result can't be used as an operand.)
+		IMethod SubstituteOperand(IMethod method, GenericInstSig git) {
+			switch (method) {
+			case MethodSpec spec:
+				if (spec.GenericInstMethodSig == null || !(SubstituteOperand(spec.Method, git) is IMethodDefOrRef genericMethod))
+					return null;
+				var args = new List<TypeSig>();
+				foreach (var arg in spec.GenericInstMethodSig.GenericArguments)
+					args.Add(GenericArgsSubstitutor.Create(arg, git.GenericArguments));
+				return new MethodSpecUser(genericMethod, new GenericInstMethodSig(args));
+
+			case MemberRef memberRef:
+				if (!(memberRef.Class is TypeSpec typeSpec))
+					return memberRef;
+				return new MemberRefUser(module, memberRef.Name, memberRef.MethodSig, GenericArgsSubstitutor.Create(typeSpec, git));
+
+			case MethodDef methodDef:
+				return methodDef.DeclaringType.HasGenericParameters ? null : methodDef;
+
+			default:
+				return null;
+			}
 		}
 
 		// Calling the proxy also runs its type's static constructor, unless the type is beforefieldinit
