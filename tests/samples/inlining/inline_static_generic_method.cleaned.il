@@ -32,7 +32,7 @@
   .method public static string  test() cil managed
   {
     // Code size       12 (0xc)
-    .maxstack  2
+    .maxstack  8
     .locals init (string V_0,
              string V_1)
     IL_0000:  ldnull

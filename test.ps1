@@ -18,10 +18,11 @@ function Run($name, [scriptblock]$command)
 	if ($LASTEXITCODE) { throw "$name failed with exit code $LASTEXITCODE`n$output" }
 }
 
-# Comment lines hold values that change on every run (MVID, image base) or with the ildasm version
+# Comment lines hold values that change on every run (MVID, image base) or with the ildasm version.
+# The names of the dummy_ptr types are random GUIDs.
 function Read-IL($path)
 {
-	@(Get-Content $path | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -and $_ -notmatch '^\s*//' })
+	@(Get-Content $path | ForEach-Object { $_.TrimEnd() -replace '\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}', '{GUID}' } | Where-Object { $_ -and $_ -notmatch '^\s*//' })
 }
 
 function Test($item)
