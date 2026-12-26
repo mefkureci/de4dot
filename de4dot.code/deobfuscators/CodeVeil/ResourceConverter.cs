@@ -21,6 +21,7 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Runtime.Serialization;
+using System.Runtime.Serialization.Formatters.Binary;
 using dnlib.DotNet;
 using dnlib.DotNet.Resources;
 
@@ -160,11 +161,19 @@ namespace de4dot.code.deobfuscators.CodeVeil {
 		}
 	}
 
+	static class BinaryFormatterUtils {
+		// dnlib 5 no longer passes a formatter to WriteData(). BinaryFormatter throws in .NET 9 and later.
+		public static void Serialize(ResourceBinaryWriter writer, object value) {
+			var formatter = new BinaryFormatter(null, new StreamingContext(StreamingContextStates.File | StreamingContextStates.Persistence));
+			formatter.Serialize(writer.BaseStream, value);
+		}
+	}
+
 	class CharArrayResourceData : UserResourceData {
 		public static readonly string ReflectionTypeName = "System.Char[],mscorlib";
 		char[] data;
 		public CharArrayResourceData(UserResourceType type, char[] data) : base(type) => this.data = data;
-		public override void WriteData(ResourceBinaryWriter writer, IFormatter formatter) => formatter.Serialize(writer.BaseStream, data);
+		public override void WriteData(ResourceBinaryWriter writer) => BinaryFormatterUtils.Serialize(writer, data);
 		public override string ToString() => $"char[]: Length: {data.Length}";
 	}
 
@@ -172,7 +181,7 @@ namespace de4dot.code.deobfuscators.CodeVeil {
 		public static readonly string ReflectionTypeName = "System.Drawing.Icon,System.Drawing";
 		Icon icon;
 		public IconResourceData(UserResourceType type, byte[] data) : base(type) => icon = new Icon(new MemoryStream(data));
-		public override void WriteData(ResourceBinaryWriter writer, IFormatter formatter) => formatter.Serialize(writer.BaseStream, icon);
+		public override void WriteData(ResourceBinaryWriter writer) => BinaryFormatterUtils.Serialize(writer, icon);
 		public override string ToString() => $"Icon: {icon}";
 	}
 
@@ -180,7 +189,7 @@ namespace de4dot.code.deobfuscators.CodeVeil {
 		public static readonly string ReflectionTypeName = "System.Drawing.Bitmap,System.Drawing";
 		Bitmap bitmap;
 		public ImageResourceData(UserResourceType type, byte[] data) : base(type) => bitmap = new Bitmap(Image.FromStream(new MemoryStream(data)));
-		public override void WriteData(ResourceBinaryWriter writer, IFormatter formatter) => formatter.Serialize(writer.BaseStream, bitmap);
+		public override void WriteData(ResourceBinaryWriter writer) => BinaryFormatterUtils.Serialize(writer, bitmap);
 		public override string ToString() => "Bitmap";
 	}
 }
