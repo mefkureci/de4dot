@@ -74,8 +74,12 @@ namespace de4dot.code.deobfuscators {
 				var calledMethod = callInstr.Operand as IMethod;
 				if (calledMethod == null)
 					continue;
-				if (!CanRemove(blocks, handlerBlock, calledMethod))
+				if (!IsExceptionLogger(calledMethod))
 					continue;
+				if (!IsLoggerHandler(handlerBlock) || SwallowsException(blocks, handlerBlock, calledMethod)) {
+					Logger.v("Kept an exception handler that could be the program's own. Method: {0:X8}", blocks.Method.MDToken.ToInt32());
+					continue;
+				}
 
 				return true;
 			}
@@ -84,8 +88,38 @@ namespace de4dot.code.deobfuscators {
 		}
 
 		protected virtual bool IsExceptionLogger(IMethod method) => exceptionLoggerMethods.Find(method);
-		protected virtual bool CanRemove(Blocks blocks, HandlerBlock handler, IMethod calledMethod) => IsExceptionLogger(calledMethod);
+		protected virtual bool IsLoggerHandler(HandlerBlock handler) => true;
 		protected virtual bool HasExceptionLoggers => exceptionLoggerMethods.Count != 0;
+
+		// If the exception doesn't leave the handler, the program could crash without the handler
+		static bool SwallowsException(Blocks blocks, HandlerBlock handler, IMethod calledMethod) {
+			foreach (var bb in handler.BaseBlocks) {
+				if (((Block)bb).LastInstr.IsLeave())
+					return !NeverReturns(blocks.Method.Module, calledMethod, 0);
+			}
+			return false;
+		}
+
+		// Returns true if it always throws, or if it's a simple method that calls a method that always throws
+		static bool NeverReturns(ModuleDef module, IMethod calledMethod, int depth) {
+			var method = DotNetUtils.GetMethod2(module, calledMethod);
+			if (method == null || !method.HasBody || depth > 2)
+				return false;
+			bool returns = false, branches = method.Body.HasExceptionHandlers;
+			foreach (var instr in method.Body.Instructions) {
+				returns |= instr.OpCode.Code == Code.Ret || instr.OpCode.Code == Code.Jmp;
+				branches |= instr.OpCode.FlowControl == FlowControl.Branch || instr.OpCode.FlowControl == FlowControl.Cond_Branch;
+			}
+			if (!returns)
+				return true;
+			if (branches)
+				return false;
+			foreach (var called in DotNetUtils.GetMethodCalls(method)) {
+				if (NeverReturns(module, called, depth + 1))
+					return true;
+			}
+			return false;
+		}
 
 		public bool Remove(Blocks blocks) {
 			if (!HasExceptionLoggers)

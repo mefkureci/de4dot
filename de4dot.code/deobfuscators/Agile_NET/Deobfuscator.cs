@@ -283,7 +283,7 @@ namespace de4dot.code.deobfuscators.Agile_NET {
 				SetInitLocals();
 			RemoveProxyDelegates(proxyCallFixer);
 			if (options.RemoveStackFrameHelper) {
-				if (stackFrameHelper.ExceptionLoggerRemover.NumRemovedExceptionLoggers > 0)
+				if (stackFrameHelper.ExceptionLoggerRemover.NumRemovedExceptionLoggers > 0 && !IsTypeCalled(stackFrameHelper.Type))
 					AddTypeToBeRemoved(stackFrameHelper.Type, "StackFrameHelper type");
 			}
 			if (CanRemoveStringDecrypterType) {

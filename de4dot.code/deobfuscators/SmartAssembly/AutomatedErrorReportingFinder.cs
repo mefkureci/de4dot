@@ -24,8 +24,7 @@ using de4dot.blocks;
 
 namespace de4dot.code.deobfuscators.SmartAssembly {
 	// SmartAssembly adds a try/catch to a method. The handler packs the locals and args and throws the exception again.
-	// A handler is removed if the called method is a reporter and the handler doesn't swallow the exception. If it's
-	// swallowed (also by SA's handler in the entry point), the program could crash without the handler, so it's kept.
+	// The base class keeps the handlers that swallow it, also SA's handler in the entry point.
 	class AutomatedErrorReportingFinder : ExceptionLoggerRemover {
 		readonly ModuleDefMD module;
 		readonly Dictionary<MethodDef, bool> reporters = new Dictionary<MethodDef, bool>();
@@ -42,27 +41,20 @@ namespace de4dot.code.deobfuscators.SmartAssembly {
 			}
 		}
 
-		protected override bool CanRemove(Blocks blocks, HandlerBlock handler, IMethod calledMethod) {
-			var method = DotNetUtils.GetMethod2(module, calledMethod);
-			if (method == null || !reporters.ContainsKey(method))
-				return false;
-			bool swallows = false;
-			foreach (var bb in handler.BaseBlocks) {
-				var block = (Block)bb;
-				foreach (var instr in block.Instructions) {
-					if (instr.OpCode.Code == Code.Ldstr)
-						return Keep(blocks);	// A message: written by the developer
-				}
-				swallows |= block.LastInstr.IsLeave();
-			}
-			if (swallows && !NeverReturns(method, 0))
-				return Keep(blocks);
-			return true;
+		protected override bool IsExceptionLogger(IMethod method) {
+			var def = DotNetUtils.GetMethod2(module, method);
+			return def != null && reporters.ContainsKey(def);
 		}
 
-		bool Keep(Blocks blocks) {
-			Logger.v("Kept an exception handler that could be the program's own. Method: {0:X8}", blocks.Method.MDToken.ToInt32());
-			return false;
+		// If there's a string, it's a message that was written by the developer
+		protected override bool IsLoggerHandler(HandlerBlock handler) {
+			foreach (var bb in handler.BaseBlocks) {
+				foreach (var instr in ((Block)bb).Instructions) {
+					if (instr.OpCode.Code == Code.Ldstr)
+						return false;
+				}
+			}
+			return true;
 		}
 
 		// (Exception[, int], object[]) or (int, Exception, object[])
@@ -103,22 +95,6 @@ namespace de4dot.code.deobfuscators.SmartAssembly {
 			if (p0 == "System.Exception")
 				return p1 == "System.Int32" ? 2 : 1;
 			return p0 == "System.Int32" && p1 == "System.Exception" ? 2 : -1;
-		}
-
-		bool NeverReturns(MethodDef method, int depth) {
-			if (method == null || !method.HasBody || depth > 2)
-				return false;
-			foreach (var instr in method.Body.Instructions) {
-				if (instr.OpCode.Code == Code.Ret) {
-					foreach (var called in DotNetUtils.GetMethodCalls(method)) {
-						var def = DotNetUtils.GetMethod2(module, called);
-						if (def != null && IsCore(def) && NeverReturns(def, depth + 1))
-							return true;
-					}
-					return false;
-				}
-			}
-			return true;
 		}
 	}
 }
