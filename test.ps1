@@ -107,6 +107,8 @@ foreach ($item in 'tests\behavior\proxies.cs', 'tests\behavior\same_names.il') {
 $dir = 'tests\behavior\protectors'
 TestBehavior "$dir\smartassembly.cs" @('-p', 'sa') @{ 'Removed Automated Error Reporting code' = 3 }
 TestBehavior "$dir\smartassembly_pointer.il" @('-p', 'sa')
+TestBehavior "$dir\agile.cs" @('-p', 'an') @{ 'Removed StackFrameHelper code' = 0 }
+TestBehavior "$dir\agile_rethrow.cs" @('-p', 'an') @{ 'Removed StackFrameHelper code' = 1 }
 TestBehavior "$dir\deepsea.cs" @('-p', 'ds')
 TestBehavior "$dir\dotfuscator.il" @('-p', 'df')
 TestBehavior "$dir\reactor.cs" @('-p', 'dr4')
