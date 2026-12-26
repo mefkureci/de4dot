@@ -303,6 +303,11 @@ namespace de4dot.code.deobfuscators.SmartAssembly {
 				result = module.CorLibTypes.UInt32;
 				break;
 
+			case Code.Stind_I:
+			case Code.Ldind_I:
+				result = module.CorLibTypes.IntPtr;
+				break;
+
 			default:
 				result = null;
 				break;

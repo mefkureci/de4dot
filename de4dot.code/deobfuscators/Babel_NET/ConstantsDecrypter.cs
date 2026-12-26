@@ -20,7 +20,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.Serialization.Formatters.Binary;
 using dnlib.DotNet;
 using dnlib.DotNet.Emit;
 using de4dot.blocks;
@@ -237,13 +236,7 @@ namespace de4dot.code.deobfuscators.Babel_NET {
 		}
 
 		byte[] DecryptArray(byte[] encryptedData, int elemSize) {
-			var decrypted = resourceDecrypter.Decrypt(encryptedData);
-			var ary = (Array)new BinaryFormatter().Deserialize(new MemoryStream(decrypted));
-			if (ary is byte[])
-				return (byte[])ary;
-			var newAry = new byte[ary.Length * elemSize];
-			Buffer.BlockCopy(ary, 0, newAry, 0, newAry.Length);
-			return newAry;
+			return BinaryFormatterData.ReadPrimitiveArray(resourceDecrypter.Decrypt(encryptedData), elemSize);
 		}
 	}
 }

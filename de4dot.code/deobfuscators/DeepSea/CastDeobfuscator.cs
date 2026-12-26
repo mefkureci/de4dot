@@ -86,13 +86,7 @@ namespace de4dot.code.deobfuscators.DeepSea {
 				var instrs = block.Instructions;
 				for (int i = 0; i < instrs.Count - 1; i++) {
 					var instr = instrs[i];
-					if (instr.OpCode.Code == Code.Ldloca || instr.OpCode.Code == Code.Ldloca_S) {
-						var local = instr.Operand as Local;
-						if (local == null)
-							continue;
-						localInfos[local].Invalid();
-					}
-					else if (instr.IsLdloc()) {
+					if (instr.IsLdloc()) {
 						var local = instr.Instruction.GetLocal(blocks.Locals);
 						if (local == null)
 							continue;
@@ -179,20 +173,74 @@ namespace de4dot.code.deobfuscators.DeepSea {
 			if (localInfos.Count == 0)
 				return false;
 
+			var typeChecks = new HashSet<Local>();
 			foreach (var block in allBlocks) {
 				var instrs = block.Instructions;
 				for (int i = 0; i < instrs.Count - 1; i++) {
 					var ldloc = instrs[i];
-					if (!ldloc.IsLdloc())
+					bool isLdloca = ldloc.OpCode.Code == Code.Ldloca || ldloc.OpCode.Code == Code.Ldloca_S;
+					if (!isLdloca && !ldloc.IsLdloc())
 						continue;
 					var local = ldloc.Instruction.GetLocal(blocks.Locals);
 					if (local == null)
 						continue;
+					localInfos[local].CastType = isLdloca ? null : GetCastType(instrs[i + 1]);
+					if (instrs[i + 1].OpCode.Code == Code.Isinst)
+						typeChecks.Add(local);
+				}
+			}
+
+			// isinst returns null if it's another type. It's only a cast if the local always has that type.
+			foreach (var block in allBlocks) {
+				for (int i = 0; i < block.Instructions.Count; i++) {
+					var stloc = block.Instructions[i];
+					if (!stloc.IsStloc())
+						continue;
+					var local = stloc.Instruction.GetLocal(blocks.Locals);
+					if (local == null || !typeChecks.Contains(local))
+						continue;
 					var localInfo = localInfos[local];
-					localInfo.CastType = GetCastType(instrs[i + 1]);
+					if (localInfo.CastType != null && !HasType(block.Instructions, i - 1, localInfo.CastType))
+						localInfo.Invalid();
 				}
 			}
 			return true;
+		}
+
+		// Returns true if the value loaded by the instruction is known to be null or have this type
+		bool HasType(IList<Instr> instrs, int index, ITypeDefOrRef type) {
+			if (index >= 0 && instrs[index].OpCode.Code == Code.Dup)
+				index--;
+			if (index < 0)
+				return false;
+			var instr = instrs[index];
+			IType loadedType;
+			switch (instr.OpCode.Code) {
+			case Code.Ldnull:
+				return true;
+			case Code.Ldstr:
+				loadedType = blocks.Method.Module.CorLibTypes.String;
+				break;
+			case Code.Castclass:
+			case Code.Isinst:
+				loadedType = instr.Operand as ITypeDefOrRef;
+				break;
+			case Code.Newobj:
+				loadedType = (instr.Operand as IMethod)?.DeclaringType;
+				break;
+			case Code.Call:
+			case Code.Callvirt:
+				loadedType = (instr.Operand as IMethod)?.MethodSig.GetRetType();
+				break;
+			case Code.Ldfld:
+			case Code.Ldsfld:
+				loadedType = (instr.Operand as IField)?.FieldSig.GetFieldType();
+				break;
+			default:
+				loadedType = instr.IsLdarg() ? instr.Instruction.GetArgumentType(blocks.Method.MethodSig, blocks.Method.DeclaringType) : null;
+				break;
+			}
+			return loadedType != null && new SigComparer().Equals(type, loadedType);
 		}
 
 		static bool IsCast(Instr instr) => instr.OpCode.Code == Code.Castclass || instr.OpCode.Code == Code.Isinst;

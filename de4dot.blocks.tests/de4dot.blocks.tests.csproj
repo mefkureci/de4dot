@@ -23,6 +23,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- It has no dependencies, so the tests don't need the whole de4dot.code project -->
+    <Compile Include="..\de4dot.code\deobfuscators\BinaryFormatterData.cs" Link="BinaryFormatterData.cs" />
+    <Reference Include="System.Drawing" Condition=" '$(TargetFramework)' == 'net48' " />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\de4dot.blocks\de4dot.blocks.csproj" />
   </ItemGroup>
 

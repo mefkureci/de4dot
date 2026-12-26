@@ -48,7 +48,7 @@ namespace de4dot.code.deobfuscators.Dotfuscator {
 			if (method.Body.Variables.Count == 0)
 				return;
 			var instructions = method.Body.Instructions;
-			GetFixIndexs(instructions, out var nopIdxs, out var ldlocIdxs);
+			GetFixIndexs(method, out var nopIdxs, out var ldlocIdxs);
 			GetFixIndexs2(method, ref nopIdxs);
 			if (nopIdxs.Count > 0) {
 				foreach (var idx in nopIdxs) {
@@ -58,12 +58,15 @@ namespace de4dot.code.deobfuscators.Dotfuscator {
 			}
 			if (ldlocIdxs.Count > 0) {
 				foreach (var idx in ldlocIdxs) {
-					method.Body.Instructions[idx].OpCode = OpCodes.Ldloc;
+					var instr = method.Body.Instructions[idx];
+					instr.Operand = instr.GetLocal(method.Body.Variables);
+					instr.OpCode = OpCodes.Ldloc;
 				}
 			}
 		}
 
-		void GetFixIndexs(IList<Instruction> instructions, out List<int> nopIdxs, out List<int> ldlocIdxs) {
+		void GetFixIndexs(MethodDef method, out List<int> nopIdxs, out List<int> ldlocIdxs) {
+			var instructions = method.Body.Instructions;
 			var insNoNops = new List<Instruction>();
 			foreach (var ins in instructions) {
 				if (ins.OpCode != OpCodes.Nop)
@@ -81,6 +84,9 @@ namespace de4dot.code.deobfuscators.Dotfuscator {
 				var stloc = insNoNops[i - 2];
 				if (!stloc.IsStloc())
 					continue;
+				// It must read the local that was just written, otherwise it's a normal pointer or ref
+				if (stloc.GetLocal(method.Body.Variables) != ldlocX.GetLocal(method.Body.Variables))
+					continue;
 				var ldci4 = insNoNops[i - 3];
 				if (!ldci4.IsLdcI4())
 					continue;
@@ -89,6 +95,8 @@ namespace de4dot.code.deobfuscators.Dotfuscator {
 				var convi2 = insNoNops[i + 1];
 				if (ldind.OpCode == OpCodes.Ldind_I2 && convi2.OpCode == OpCodes.Conv_I2)
 					nopIdxs.Add(instructions.IndexOf(convi2));
+				if (i + 2 >= insNoNops.Count)
+					continue;
 				var convi = insNoNops[i + 2];
 				if (ldind.OpCode == OpCodes.Ldind_I2 && convi.OpCode == OpCodes.Conv_I)
 					nopIdxs.Add(instructions.IndexOf(convi));
@@ -156,7 +164,9 @@ namespace de4dot.code.deobfuscators.Dotfuscator {
 				if (!ldloc.IsLdloc() || ldloc.GetLocal(method.Body.Variables) != local)
 					continue;
 
-				instructions[i - 1] = Instruction.CreateLdcI4(shortArray[ldci4.GetLdcI4Value()]);
+				// Update the instruction, it could be the target of a branch
+				ldci4.Operand = (int)shortArray[ldci4.GetLdcI4Value()];
+				ldci4.OpCode = OpCodes.Ldc_I4;
 
 				nopIdxs.Add(instructions.IndexOf(ldelem));
 				nopIdxs.Add(instructions.IndexOf(ldloc));

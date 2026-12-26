@@ -82,8 +82,11 @@ namespace de4dot.code.deobfuscators.dotNET_Reactor.v4 {
 						var ldsfldValue = ldsfld.Operand as FieldDef;
 						if (ldsfldValue == null)
 							continue;
-						if (dictionary.TryGetValue(ldsfldValue, out var value))
-							instrs[i] = Instruction.CreateLdcI4(value);
+						if (dictionary.TryGetValue(ldsfldValue, out var value)) {
+							// Update the instruction, it could be the target of a branch
+							ldsfld.OpCode = OpCodes.Ldc_I4;
+							ldsfld.Operand = value;
+						}
 					}
 				}
 			}

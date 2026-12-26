@@ -117,6 +117,8 @@ namespace de4dot.code.deobfuscators.Obfuscar {
 		void DecryptData() {
 			if (decryptedData == null || decryptedData.Length == 0)
 				return;
+			// Don't change the field's data, the program needs it if the strings aren't decrypted
+			decryptedData = (byte[])decryptedData.Clone();
 			for (int i = 0; i < decryptedData.Length; i++)
 				decryptedData[i] = (byte)(decryptedData[i] ^ i ^ STRING_DECRYPTER_KEY_CONST);
 		}

@@ -160,11 +160,26 @@ namespace de4dot.code.deobfuscators.Dotfuscator
 					return true;
 
 				default:
+					if (HasSideEffect(instr))
+						return false;
 					emulator.Emulate(instr);
 					emulateIndex++;
 					break;
 				}
 			}
+		}
+
+		// The call is replaced with its return value, so the method can't do anything else
+		static bool HasSideEffect(Instruction instr) {
+			if (instr.OpCode.OpCodeType == OpCodeType.Prefix)
+				return false;
+			if (instr.OpCode.FlowControl != FlowControl.Next)	// calls, throw, leave etc
+				return true;
+			if (instr.IsStloc() || instr.IsStarg())
+				return false;
+			// Everything else that only pops values writes to memory (stsfld, stfld, stelem, stind, stobj, cpblk etc)
+			return instr.OpCode.StackBehaviourPush == StackBehaviour.Push0 &&
+				instr.OpCode.StackBehaviourPop != StackBehaviour.Pop0 && instr.OpCode.Code != Code.Pop;
 		}
 
 		protected override bool IsCompatibleType(int paramIndex, IType origType, IType newType) {

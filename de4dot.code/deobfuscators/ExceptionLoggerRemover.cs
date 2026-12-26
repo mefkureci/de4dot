@@ -74,7 +74,7 @@ namespace de4dot.code.deobfuscators {
 				var calledMethod = callInstr.Operand as IMethod;
 				if (calledMethod == null)
 					continue;
-				if (!IsExceptionLogger(calledMethod))
+				if (!CanRemove(blocks, handlerBlock, calledMethod))
 					continue;
 
 				return true;
@@ -84,6 +84,7 @@ namespace de4dot.code.deobfuscators {
 		}
 
 		protected virtual bool IsExceptionLogger(IMethod method) => exceptionLoggerMethods.Find(method);
+		protected virtual bool CanRemove(Blocks blocks, HandlerBlock handler, IMethod calledMethod) => IsExceptionLogger(calledMethod);
 		protected virtual bool HasExceptionLoggers => exceptionLoggerMethods.Count != 0;
 
 		public bool Remove(Blocks blocks) {
